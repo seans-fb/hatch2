@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Hatch²",
+  "short_name": "Hatch²",
+  "description": "Merge eggs into critters and hatch a dragon at 2048.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#faf8ef",
+  "theme_color": "#f58a3c",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
