@@ -14,6 +14,7 @@ Swipe, drag, or use the arrow keys or WASD. Ctrl+Z (Cmd+Z on a Mac) undoes a mov
 - You start each game with one of each and can hold three.
 - Now and then a tile arrives with a 🎁. Merge it within 10 moves to win a power-up.
 - A full board only ends the game when no power-up can help.
+- Settings has a switch to turn power-ups and gifts off for a classic game.
 - The Critter Book records every critter you have hatched.
 
 ## Host it

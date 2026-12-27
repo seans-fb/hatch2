@@ -393,6 +393,7 @@
     <button id="music-switch" class="setting" role="switch" aria-checked="false"><span>Music<small>Builds up as your tiles grow</small></span><i></i></button>
     <button id="sound-btn" class="setting" role="switch" aria-checked="false"><span>Sound effects<small>Chimes and critter calls</small></span><i></i></button>
     <button id="skin-btn" class="setting" role="switch" aria-checked="false"><span>Critter tiles<small>Turn off for plain numbers</small></span><i></i></button>
+    <button id="powers-btn" class="setting" role="switch" aria-checked="true"><span>Power-ups<small>Smash, Snack, Shuffle and gifts</small></span><i></i></button>
     <button id="theme-btn" class="setting" role="switch" aria-checked="false"><span>Dark mode<small>Follows your device until you change it</small></span><i></i></button>
         <label class="setting"><span>Auto Play speed<small>The demo also starts after 15 idle seconds</small></span>
             <select id="speed">
@@ -431,7 +432,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     const HISTORY_LIMIT = 10;
     const KEYS = {
         best: '2048_widget_best_score', theme: '2048_widget_theme',
-        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin', speed: '2048_widget_speed', book: '2048_widget_book'
+        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin', speed: '2048_widget_speed', book: '2048_widget_book', powers: '2048_widget_powers'
     };
     const VECTORS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
     const CRITTERS = { 2: '🥚', 4: '🐣', 8: '🐥', 16: '🐸', 32: '🦊', 64: '🐼', 128: '🦁', 256: '🐘', 512: '🦖', 1024: '🦄', 2048: '🐉', 4096: '🐳', 8192: '👽', 16384: '👑' };
@@ -462,6 +463,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     let soundOn = store.get(KEYS.sound) !== 'off';
     let musicOn = store.get(KEYS.music) !== 'off';
     let critters = store.get(KEYS.skin) !== 'numbers';
+    let powersOn = store.get(KEYS.powers) !== 'off';
     let shareMode = 'link';
     const target = Math.max(0, parseInt(new URLSearchParams(location.search).get('score'), 10) || 0);
     let targetBeaten = false;
@@ -554,7 +556,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             num.textContent = t.value;
             inner.append(num);
             el.append(inner);
-            if (t.gift) {
+            if (t.gift && powersOn) {
                 const g = document.createElement('div');
                 g.className = 'gift' + (t.gift <= 3 ? ' last' : '');
                 g.textContent = `🎁${t.gift}`;
@@ -591,6 +593,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             b.setAttribute('aria-label', `${POWERS[k].name}, ${n} left`);
             if (k !== 'shuffle') b.setAttribute('aria-pressed', !!aim && aim.kind === k);
         }
+        document.querySelector('.powers').hidden = !powersOn;
         document.querySelector('.powers').classList.toggle('nudge', stuck && !aim);
         const hot = stuck || !!aim || game.streak >= 3;
         $('status').classList.toggle('hot', hot && !game.auto);
@@ -648,6 +651,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     // A full board isn't the end while a power-up could still open it up
     function isOver() {
         if (canMove()) return false;
+        if (!powersOn) return true;
         const values = game.tiles.map(t => t.value);
         return !(game.powers.smash > 0 ||
             (game.powers.snack > 0 && values.some(v => v <= SNACK_MAX)) ||
@@ -776,7 +780,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             moved = true;
             grid[r][c] = null;
             if (into) {
-                if (into.gift || tile.gift) giftsCaught++;
+                if (powersOn && (into.gift || tile.gift)) giftsCaught++;
                 into.gift = 0;
                 into.value *= 2;
                 into.isMerged = true;
@@ -840,6 +844,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     function spawnMaybeGift() {
         spawn();
+        if (!powersOn) return;
         game.sinceGift++;
         if (game.sinceGift < 25 || game.tiles.some(t => t.gift) || Math.random() > 0.07) return;
         game.sinceGift = 0;
@@ -1453,6 +1458,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
     function renderToggles() {
         $('sound-btn').setAttribute('aria-checked', soundOn);
+        $('powers-btn').setAttribute('aria-checked', powersOn);
         $('skin-btn').setAttribute('aria-checked', critters);
         $('music-switch').setAttribute('aria-checked', musicOn);
         $('music-btn').setAttribute('aria-pressed', musicOn);
@@ -1542,6 +1548,19 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         on('retry-btn', askNewGame);
         for (const k in POWERS) on('power-' + k, () => pressPower(k));
         on('book-btn', openBook);
+        on('powers-btn', () => {
+            settle();
+            powersOn = !powersOn;
+            store.set(KEYS.powers, powersOn ? 'on' : 'off');
+            aim = null;
+            clearFlags();
+            if (!powersOn) game.tiles.forEach(t => { t.gift = 0; });
+            // A full board may only have been alive (or dead) because of this switch
+            if (!game.auto) game.over = !(game.won && !game.keepPlaying) && isOver();
+            renderToggles();
+            renderAll();
+            save();
+        });
         on('undo-btn', askUndo);
         on('auto-btn', () => { if (game.auto) newGame(); else startDemo(); });
         $('speed').value = speed;
