@@ -255,6 +255,8 @@
     .setting i::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 160ms; }
     .setting[aria-checked="true"] i { background: #1f8f5a; }
     .setting[aria-checked="true"] i::after { transform: translateX(18px); }
+    .setting select { font: inherit; font-size: 0.9rem; color: inherit; background: var(--input-bg); border: 1px solid var(--modal-border); border-radius: 8px; padding: 9px 8px; }
+    .setting select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
     .danger-soft { width: 100%; background: transparent; color: #c62828; border: 1px solid currentColor; }
     html.dark .danger-soft { color: #ff8a80; }
     .btn.danger { background: #c62828; color: #fff; }
@@ -350,6 +352,14 @@
     <button id="sound-btn" class="setting" role="switch" aria-checked="false"><span>Sound effects<small>Chimes and critter calls</small></span><i></i></button>
     <button id="skin-btn" class="setting" role="switch" aria-checked="false"><span>Critter tiles<small>Turn off for plain numbers</small></span><i></i></button>
     <button id="theme-btn" class="setting" role="switch" aria-checked="false"><span>Dark mode<small>Follows your device until you change it</small></span><i></i></button>
+        <label class="setting"><span>Auto Play speed<small>The demo also starts after 15 idle seconds</small></span>
+            <select id="speed">
+                <option value="slow">Slow</option>
+                <option value="fast">Fast</option>
+                <option value="turbo">Turbo</option>
+                <option value="max">Max</option>
+            </select>
+        </label>
     </div>
     <button id="reset-btn" class="btn danger-soft">Erase best score and game</button>
 </dialog>
@@ -379,7 +389,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     const HISTORY_LIMIT = 10;
     const KEYS = {
         best: '2048_widget_best_score', theme: '2048_widget_theme',
-        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin'
+        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin', speed: '2048_widget_speed'
     };
     const VECTORS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
     const CRITTERS = { 2: '🥚', 4: '🐣', 8: '🐥', 16: '🐸', 32: '🦊', 64: '🐼', 128: '🦁', 256: '🐘', 512: '🦖', 1024: '🦄', 2048: '🐉' };
@@ -408,7 +418,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     const freshGame = () => ({
         tiles: [], score: 0, won: false, keepPlaying: false, over: false,
-        undos: START_UNDOS, streak: 0, top: 64, history: [], auto: false, autoMoves: 0, autoMs: 0, tries: 1
+        undos: START_UNDOS, streak: 0, top: 64, history: [], auto: false, autoMoves: 0
     });
     const plainTiles = () => game.tiles.map(t => ({ r: t.r, c: t.c, value: t.value }));
     const snapshot = () => ({
@@ -418,6 +428,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     const fmt = n => n.toLocaleString();
 
     function save() {
+        if (game.auto) return;          // demos are never saved
         store.set(KEYS.game, JSON.stringify(Object.assign({}, game, { tiles: plainTiles() })));
     }
 
@@ -434,7 +445,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     function load() {
         try {
             const g = JSON.parse(store.get(KEYS.game));
-            if (!g || !validTiles(g.tiles) || !Number.isFinite(g.score)) return false;
+            if (!g || g.auto || !validTiles(g.tiles) || !Number.isFinite(g.score)) return false;
             game = Object.assign(freshGame(), g, { tiles: withIds(g.tiles) });
             game.history = (Array.isArray(g.history) ? g.history : []).filter(h => h && validTiles(h.tiles));
             return true;
@@ -473,38 +484,36 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }));
     }
 
+    const isFresh = () => !game.auto && !game.over && game.score === 0 && !game.history.length;
+
     function renderStats() {
         $('score').textContent = fmt(game.score);
         $('best').textContent = fmt(best);
         const canUndo = game.undos > 0 && game.history.length > 0;
         $('undo-btn').disabled = !canUndo;
         $('undo-btn').textContent = `Undo (${game.undos} left)`;
-        // Autoplay is offered on an untouched board, and stays available in games it has played
-        const fresh = game.score === 0 && !game.history.length && !game.auto;
-        $('auto-btn').hidden = !(fresh || game.auto);
-        $('auto-btn').disabled = game.over;
-        $('auto-btn').textContent = autoFrame ? 'Stop' : fresh ? 'Auto Play' : 'Resume Auto';
-        $('undo-btn').hidden = fresh || !!autoFrame;
+        // The demo is offered on an untouched board
+        $('auto-btn').hidden = !(game.auto || isFresh());
+        $('auto-btn').textContent = game.auto ? 'Stop' : 'Auto Play';
+        $('undo-btn').hidden = game.auto || isFresh();
         const hot = game.streak >= 3;
-        $('status').classList.toggle('hot', hot);
-        $('status').textContent = autoFrame ? `Auto: ${fmt(game.autoMoves)} moves` : hot ? `🔥 ${game.streak} merges in a row`
+        $('status').classList.toggle('hot', hot && !game.auto);
+        $('status').textContent = game.auto ? `Demo: ${fmt(game.autoMoves)} moves` : hot ? `🔥 ${game.streak} merges in a row`
             : window.matchMedia('(pointer: coarse)').matches ? 'Swipe to move' : 'Arrow keys or drag';
-        $('tagline').textContent = !target ? (critters ? 'Hatch a dragon at 2048' : 'Join tiles to reach 2048')
+        $('tagline').textContent = game.auto ? 'Tap the board to play' : !target ? (critters ? 'Hatch a dragon at 2048' : 'Join tiles to reach 2048')
             : targetBeaten ? `You beat ${fmt(target)}!` : `Challenge: beat ${fmt(target)}`;
     }
 
     function renderOverlay() {
         const win = game.won && !game.keepPlaying;
-        const show = win || game.over;
+        const show = !game.auto && (win || game.over);    // demos never show an end screen
         setMood();
         $('overlay').classList.toggle('active', show);
         if (!show) return;   // keep the old text while it fades out
         $('overlay').classList.toggle('win', win);
         $('overlay-title').textContent = win ? 'You Win!' : 'Game Over!';
         const top = Math.max(...game.tiles.map(t => t.value));
-        const secs = Math.max(0.1, game.autoMs / 1000).toFixed(1);
-        $('overlay-text').textContent = win && game.auto ? `Autoplay: ${fmt(game.autoMoves)} moves in ${secs} seconds${game.tries > 1 ? `, on try ${game.tries}` : ''}`
-            : win ? 'How far past 2048 can you go?'
+        $('overlay-text').textContent = win ? 'How far past 2048 can you go?'
             : `${fmt(game.score)} points, top tile ${top}${critters ? ' ' + (CRITTERS[top] || '👑') : ''}`;
         $('keep-btn').hidden = !win;
         $('rescue-btn').hidden = win || !(game.undos > 0 && game.history.length);
@@ -551,9 +560,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     function askNewGame() {
-        stopAuto();
+        if (game.auto) return newGame();
         settle();
-        if (game.over || game.score === 0 || game.auto) return newGame();
+        if (game.over || game.score === 0) return newGame();
         ask({
             title: 'Start a new game?', text: `You'll lose this board and its ${fmt(game.score)} points.`,
             yes: 'New game', no: 'Keep playing', danger: true
@@ -561,7 +570,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     function askUndo() {
-        stopAuto();
+        if (game.auto) return;
         settle();
         if (!game.undos || !game.history.length) return;
         if (game.undos > 1) return undo();
@@ -586,7 +595,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     function newGame() {
-        stopAuto();
+        if (game && game.auto) endDemo();
         settle();
         game = freshGame();
         targetBeaten = false;
@@ -612,8 +621,11 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         save();
     }
 
+    function playerMove(dir) {
+        if (game.auto) newGame(); else move(dir);     // the first touch ends the demo
+    }
+
     function move(dir) {
-        if (autoFrame) return;
         // A quick second swipe finishes the current slide instead of being ignored
         if (pending) {
             settle();
@@ -790,108 +802,112 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
                 const to = from.map(r => table[r]);
                 if (to.every((r, i) => r === from[i])) continue;
                 const v = chance(to[0], to[1], to[2], to[3], depth, 1);
-                if (v > top) { top = v; pick = { from, to, sideways: k >= 2 }; }
+                if (v > top) { top = v; pick = { from, to, sideways: k >= 2, dir: ['left', 'right', 'up', 'down'][k] }; }
             }
             if (!pick) return null;
             return {
+                dir: pick.dir,
                 board: pick.sideways ? turn(pick.to) : pick.to,
                 points: pick.from.reduce((n, r) => n + POINTS[r], 0)
             };
         };
     }
 
-    let solver = null, autoFrame = 0, autoBoard = null;
+    /* ---------- Demo: plays itself from the button or after a spell of idling ---------- */
+    const IDLE_MS = 15000;
+    const SPEEDS = { slow: 400, fast: 160, turbo: 50, max: 0 };   // milliseconds per move
+    let speed = store.get(KEYS.speed);
+    if (!(speed in SPEEDS)) speed = 'fast';
+    let lastActive = performance.now();
+    let solver = null, demoFrame = 0;
 
-    function startAuto() {
+    setInterval(() => {
+        if (document.hidden || document.querySelector('dialog[open]')) lastActive = performance.now();
+        else if (isFresh() && !pending && !reduceMotion.matches && performance.now() - lastActive >= IDLE_MS) startDemo();
+    }, 500);
+
+    function startDemo() {
         settle();
-        if (autoFrame || game.over || game.tiles.some(t => t.value >= 32768)) return;
         solver = solver || makeSolver();
-        if (game.won) game.keepPlaying = true;
-        Object.assign(game, { auto: true, history: [], streak: 0 });
-        autoBoard = [0, 0, 0, 0];
-        game.tiles.forEach(t => { autoBoard[t.r] |= Math.log2(t.value) << (12 - 4 * t.c); });
-        let last = performance.now(), drawn = 0;
-        const drawEvery = reduceMotion.matches ? 300 : 50;       // the brain runs much faster than it draws
+        Object.assign(game, { auto: true, keepPlaying: true });   // play straight past 2048
+        let lastMove = 0, drawn = 0, restartAt = 0;
 
         const frame = now => {
-            const started = performance.now();
-            game.autoMs += Math.min(started - last, 100);        // don't count time in the background
-            last = started;
-            let done = false;
-            while (!done && performance.now() - started < 12) done = autoMove();
-            if (!done) {
-                autoFrame = requestAnimationFrame(frame);
-                if (now - drawn < drawEvery) return;
-                drawn = now;
-            } else if (game.over && !game.won) {
-                // The odd game goes wrong, so deal a new board and go again
-                game = Object.assign(freshGame(), { auto: true, autoMoves: game.autoMoves, autoMs: game.autoMs, tries: game.tries + 1 });
+            demoFrame = requestAnimationFrame(frame);
+            if (document.querySelector('dialog[open]')) return;   // wait while Settings is open
+            if (restartAt) {
+                if (now < restartAt) return;
+                restartAt = 0;
+                game = Object.assign(freshGame(), { auto: true, keepPlaying: true });
                 spawn(); spawn();
-                autoFrame = 0;
-                toast('Out of moves. Trying again');
-                startAuto();
                 renderAll();
+                lastMove = now;
                 return;
-            } else autoFrame = 0;
-            syncAuto();
-            if (done) finishAuto();
+            }
+            const gap = SPEEDS[speed];
+            if (now - lastMove < gap - 4) return;
+            lastMove = now;
+            let done = false;
+            if (gap > SLIDE_MS) {                                 // slow enough to animate each slide
+                settle();
+                const next = solver(toRows());
+                done = !next || isFull();
+                if (!done) { game.autoMoves++; move(next.dir); }
+            } else {
+                settle();
+                const started = performance.now();
+                let rows = toRows();
+                do {
+                    const next = solver(rows);
+                    done = !next || isFull();
+                    if (done) break;
+                    game.score += next.points;
+                    game.autoMoves++;
+                    rows = next.board;
+                    fromRows(rows);
+                    spawn();
+                    rows = toRows();
+                } while (!gap && performance.now() - started < 12);
+                if (done || now - drawn >= (reduceMotion.matches ? 300 : 45)) {
+                    drawn = now;
+                    clearFlags();
+                    const top = Math.max(...game.tiles.map(t => t.value));
+                    if (top > game.top) { game.top = top; cheerDemo(top); }
+                    renderAll();
+                }
+            }
+            if (done) restartAt = now + 2500;                     // hold the last board, then go again
         };
-        autoFrame = requestAnimationFrame(frame);
+        demoFrame = requestAnimationFrame(frame);
         renderStats();
     }
 
-    // One move plus the new tile. Returns true when the run should stop.
-    function autoMove() {
-        const next = solver(autoBoard);
-        if (!next) { game.over = true; return true; }
-        const b = autoBoard = next.board;
-        game.score += next.points;
-        game.autoMoves++;
-        const empty = [];
-        let top = 0;
-        for (let i = 0; i < 16; i++) {
-            const v = (b[i >> 2] >> (12 - 4 * (i & 3))) & 15;
-            if (!v) empty.push(i); else if (v > top) top = v;
-        }
-        const i = empty[Math.floor(Math.random() * empty.length)];
-        b[i >> 2] |= (Math.random() < 0.9 ? 1 : 2) << (12 - 4 * (i & 3));
-        if (top >= 11 && !game.won) { game.won = true; return true; }
-        return top >= 15;
+    function endDemo() {
+        cancelAnimationFrame(demoFrame);
+        clearTimeout(pending);
+        pending = null;
     }
 
-    // Copy the brain's board back into the real game and draw it
-    function syncAuto() {
+    function cheerDemo(top) {
+        if (critters) effects.call(top);
+        sparks(game.tiles.find(t => t.value === top), 14);
+        if (top >= 2048) confetti();
+    }
+
+    const isFull = () => game.tiles.some(t => t.value >= 32768);  // the biggest tile the brain can hold
+    function toRows() {
+        const rows = [0, 0, 0, 0];
+        game.tiles.forEach(t => { rows[t.r] |= Math.log2(t.value) << (12 - 4 * t.c); });
+        return rows;
+    }
+    function fromRows(rows) {
         game.tiles = [];
-        autoBoard.forEach((row, r) => {
+        rows.forEach((row, r) => {
             for (let c = 0; c < SIZE; c++) {
                 const v = (row >> (12 - 4 * c)) & 15;
                 if (v) game.tiles.push({ id: nextId++, r, c, value: 1 << v });
             }
         });
-        const big = game.tiles.reduce((a, t) => (t.value > a.value ? t : a));
-        if (big.value > game.top) {
-            game.top = big.value;
-            beep(note(Math.log2(big.value) - 2), 0.2, 0, 'triangle');
-            if (big.value < 2048 || !game.won) sparks(big, 14);
-        }
-        renderAll();
-    }
-
-    function finishAuto() {
-        if (game.won && !game.keepPlaying) {
-            confetti();
-            if (critters) effects.call(2048);
-            buzz(25);
-        }
-        save();
-    }
-
-    function stopAuto() {
-        if (!autoFrame) return;
-        cancelAnimationFrame(autoFrame);
-        autoFrame = 0;
-        syncAuto();
-        save();
     }
 
     /* ---------- Juice: sound, sparks, toasts ---------- */
@@ -997,7 +1013,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     };
     const play = fn => (...a) => { if (soundOn && audible()) fn(...a); };
     const effects = {
-        slide: play(() => hiss({ freq: [700, 1500], len: 0.08, vol: 0.035, q: 0.8, attack: 0.02 })),
+        slide: play(() => game.auto || hiss({ freq: [700, 1500], len: 0.08, vol: 0.035, q: 0.8, attack: 0.02 })),
         bump: play(() => tone({ f: [110, 70], len: 0.09, vol: 0.2 })),
         tap: play(() => tone({ f: 880, len: 0.05, type: 'triangle', vol: 0.06 })),
         start: play(() => [0, 2, 4].forEach((s, i) => tone({ f: note(s), len: 0.16, at: i * 0.07, type: 'triangle', vol: 0.1 }))),
@@ -1060,7 +1076,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
     // The music goes muffled when the game is over
     function setMood() {
-        if (audio) musicTone.frequency.setTargetAtTime(game.over ? 420 : 9000, audio.currentTime, 0.25);
+        if (audio) musicTone.frequency.setTargetAtTime(game.over && !game.auto ? 420 : 9000, audio.currentTime, 0.25);
     }
 
     // Pentatonic scale: any mix of merges sounds in tune
@@ -1107,15 +1123,16 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     function celebrate(merged) {
         merged.forEach((t, i) => {
-            beep(note(Math.log2(t.value) - 2 + Math.min(game.streak, 8) % 3), 0.2, i * 0.05, 'triangle');
+            if (!game.auto) beep(note(Math.log2(t.value) - 2 + Math.min(game.streak, 8) % 3), 0.2, i * 0.05, 'triangle');
             if (t.value >= 8) sparks(t, Math.min(16, 4 + Math.log2(t.value)));
         });
-        if (critters && merged.length) effects.call(Math.max(...merged.map(t => t.value)));
-        if (merged.length) buzz(merged.length > 1 ? 25 : 12);
+        if (critters && merged.length && !game.auto) effects.call(Math.max(...merged.map(t => t.value)));
+        if (merged.length && !game.auto) buzz(merged.length > 1 ? 25 : 12);
 
         const top = Math.max(0, ...merged.map(t => t.value));
         if (top > game.top) {                     // first tile of this size this game
             game.top = top;
+            if (game.auto) return cheerDemo(top);
             const bonus = top >= 512;
             if (bonus) game.undos++;
             [0, 2, 4, 5].forEach((s, i) => beep(note(s + 5), 0.25, 0.1 + i * 0.09, 'triangle'));
@@ -1164,7 +1181,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     function renderShare() {
         const challenge = shareMode === 'score';
-        const points = game.auto ? best : game.score || best;
+        const points = game.score || best;
         $('tab-link').setAttribute('aria-pressed', !challenge);
         $('tab-score').setAttribute('aria-pressed', challenge);
         $('qr').replaceChildren();
@@ -1240,7 +1257,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         on('new-btn', askNewGame);
         on('retry-btn', askNewGame);
         on('undo-btn', askUndo);
-        on('auto-btn', () => { if (autoFrame) stopAuto(); else startAuto(); });
+        on('auto-btn', () => { if (game.auto) newGame(); else startDemo(); });
+        $('speed').value = speed;
+        $('speed').addEventListener('change', () => { speed = $('speed').value; store.set(KEYS.speed, speed); });
         on('rescue-btn', askUndo);
         on('keep-btn', () => {
             game.keepPlaying = true;
@@ -1272,8 +1291,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         on('music-btn', () => setMusic(!musicOn));
         on('music-switch', () => setMusic(!musicOn));
         on('reset-btn', askReset);
-        on('settings-btn', () => { stopAuto(); settle(); $('settings-dialog').showModal(); });
-        on('share-btn', () => { stopAuto(); settle(); renderShare(); $('share-dialog').showModal(); });
+        on('settings-btn', () => { settle(); $('settings-dialog').showModal(); });
+        on('share-btn', () => { if (game.auto) newGame(); settle(); renderShare(); $('share-dialog').showModal(); });
         document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => {
             if (e.target.closest('[data-close]')) return d.close();
             if (e.target !== d || !e.detail) return;             // detail is 0 for keyboard clicks
@@ -1283,6 +1302,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         document.addEventListener('click', e => { if (e.target.closest('button')) effects.tap(); });
         ['pointerup', 'touchend', 'click', 'keydown'].forEach(type => window.addEventListener(type, wakeAudio, { passive: true }));
         document.addEventListener('visibilitychange', () => {
+            lastActive = performance.now();
             if (document.hidden) { if (audio) audio.suspend(); } else if (audio) wakeAudio();
         });
         on('tab-link', () => { shareMode = 'link'; renderShare(); });
@@ -1301,13 +1321,14 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             if (!keys[key]) return;
             e.preventDefault();
             if (e.repeat && pending) return;
-            move(keys[key]);
+            playerMove(keys[key]);
         });
 
         // Touch, pen and mouse all go through pointer events
         let start = null;
         $('board').addEventListener('pointerdown', e => {
             if (!e.isPrimary || e.button !== 0 || e.target.closest('button')) return;
+            if (game.auto) return newGame();
             start = { id: e.pointerId, x: e.clientX, y: e.clientY };
         });
         window.addEventListener('pointermove', e => {
@@ -1315,14 +1336,15 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             const dx = e.clientX - start.x, dy = e.clientY - start.y;
             if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
             start = null;                                       // one move per swipe
-            move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+            playerMove(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
         });
         const cancel = () => { start = null; };
         window.addEventListener('pointerup', cancel);
         window.addEventListener('pointercancel', cancel);
 
         if (systemDark.addEventListener) systemDark.addEventListener('change', applyTheme);
-        window.addEventListener('pagehide', () => { stopAuto(); settle(); });            // don't lose a half-finished move
+        ['pointerdown', 'keydown', 'input'].forEach(type => window.addEventListener(type, () => { lastActive = performance.now(); }, true));
+        window.addEventListener('pagehide', settle);            // don't lose a half-finished move
     }
 
     applyTheme();

@@ -6,7 +6,7 @@ A 2048 game where eggs merge into critters and, at 2048, a dragon. It installs a
 
 Swipe, drag, or use the arrow keys or WASD. Ctrl+Z (Cmd+Z on a Mac) undoes a move.
 
-**Auto Play** appears before your first move and plays to 2048 by itself. Autoplay games never change your best score.
+**Auto Play** is a demo that plays by itself. It starts from its button, or after 15 idle seconds on a new board. Touch the board to end it and get a fresh game. Its speed is in Settings, and it never changes your best score or saved game.
 
 ## Host it
 
