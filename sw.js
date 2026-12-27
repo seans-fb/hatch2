@@ -21,12 +21,13 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const { request } = event;
   if (request.method !== 'GET' || new URL(request.url).origin !== location.origin) return;
+  if (request.mode !== 'navigate' && request.cache === 'no-cache') return;   // the game's update check goes straight to the server
   if (request.mode === 'navigate') {
     // Newest game when online, saved copy when offline (or when the connection stalls)
     event.respondWith((async () => {
       const cache = await caches.open(VERSION);
       try {
-        const fresh = await fetch(request, { signal: AbortSignal.timeout(4000) });
+        const fresh = await fetch(request, { cache: 'no-cache', signal: AbortSignal.timeout(4000) });
         if (fresh.ok && !fresh.redirected) event.waitUntil(cache.put('./', fresh.clone()));
         if (fresh.status < 500) return fresh;
       } catch (e) { /* offline */ }

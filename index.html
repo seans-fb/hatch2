@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Hatch²">
 <title>Hatch²</title>
+<!-- For every release, raise "build" by one and say what's new. Open games compare this number to spot an update. -->
+<meta name="build" content="2">
+<meta name="news" content="Hatch² now tells you when there's an update">
 <meta name="description" content="Merge eggs into critters and hatch a dragon at 2048.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
@@ -141,8 +144,8 @@
     html.dark .powers [aria-pressed="true"] { color: #2a1204; }
     .powers.nudge .btn:not(.empty) { animation: nudge 900ms ease-in-out infinite; }
     @keyframes nudge { 50% { transform: translateY(-4px); } }
-    #book-btn { position: relative; }
-    #book-btn.new::after { content: ''; position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    #book-btn, #new-btn { position: relative; }
+    #book-btn.new::after, #new-btn.new::after { content: ''; position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
     #book-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
     #book-grid button { background: var(--input-bg); border-radius: 10px; padding: 8px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.7rem; font-weight: 700; }
     #book-grid button:disabled { opacity: 1; }
@@ -432,7 +435,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     const HISTORY_LIMIT = 10;
     const KEYS = {
         best: '2048_widget_best_score', theme: '2048_widget_theme',
-        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin', speed: '2048_widget_speed', book: '2048_widget_book', powers: '2048_widget_powers'
+        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin', speed: '2048_widget_speed', book: '2048_widget_book', powers: '2048_widget_powers', build: '2048_widget_build'
     };
     const VECTORS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
     const CRITTERS = { 2: '🥚', 4: '🐣', 8: '🐥', 16: '🐸', 32: '🦊', 64: '🐼', 128: '🦁', 256: '🐘', 512: '🦖', 1024: '🦄', 2048: '🐉', 4096: '🐳', 8192: '👽', 16384: '👑' };
@@ -659,24 +662,27 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     /* Ask before anything that can't be taken back. Cancel is always the safe default. */
-    function ask({ title, text, yes, no, danger }, onYes) {
+    function ask({ title, text, yes, no, danger }, onYes, onNo) {
+        let agreed = false;
         $('confirm-title').textContent = title;
         $('confirm-text').textContent = text;
         $('confirm-yes').textContent = yes;
         $('confirm-no').textContent = no;
         $('confirm-yes').classList.toggle('danger', !!danger);
-        $('confirm-yes').onclick = () => { $('confirm-dialog').close(); onYes(); };
+        $('confirm-yes').onclick = () => { agreed = true; $('confirm-dialog').close(); onYes(); };
+        // The close event arrives late, so ignore it if a follow-up question is already showing
+        $('confirm-dialog').onclose = () => { if (!agreed && !$('confirm-dialog').open && onNo) onNo(); };
         $('confirm-dialog').showModal();
     }
 
     function askNewGame() {
         if (game.auto) return newGame();
         settle();
-        if (game.over || game.score === 0) return newGame();
+        if (game.over || game.score === 0) return offerUpdate(newGame);
         ask({
             title: 'Start a new game?', text: `You'll lose this board and its ${fmt(game.score)} points.`,
             yes: 'New game', no: 'Keep playing', danger: true
-        }, newGame);
+        }, () => offerUpdate(newGame));
     }
 
     function askUndo() {
@@ -1517,6 +1523,64 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         copyTimer = setTimeout(() => { $('copy-btn').textContent = 'Copy'; }, 1600);
     }
 
+    /* ---------- Updates: spotted while the game is open, offered before a new game ---------- */
+    const CHECK_MS = 5 * 60 * 1000;
+    const meta = (name, html) => {
+        const m = html.match(new RegExp(`<meta name="${name}" content="([^"]*)">`));
+        return m ? m[1] : '';
+    };
+    const BUILD = +document.querySelector('meta[name="build"]').content;
+    let update = null;            // { build, news } once a newer version is online
+    let declined = 0;             // the build the player said "Not now" to
+    let lastCheck = 0;
+
+    async function checkForUpdate() {
+        if (update || !/^https?:$/.test(location.protocol) || navigator.onLine === false) return;
+        lastCheck = Date.now();
+        try {
+            // "no-cache" asks the server, which only sends the page again if it changed
+            const res = await fetch(location.href.split('#')[0], { cache: 'no-cache' });
+            if (!res.ok) return;
+            const html = await res.text();
+            const build = +meta('build', html);
+            if (!(build > BUILD)) return;
+            update = { build, news: meta('news', html) };
+            $('new-btn').classList.add('new');
+            if (!canOfferNow()) toast('Update ready! You can get it before your next game', 3600);
+        } catch (e) { /* offline, so try again later */ }
+    }
+
+    const canOfferNow = () => isFresh() || game.auto;
+
+    function offerUpdate(carryOn) {
+        if (!update || declined === update.build) return carryOn && carryOn();
+        ask({
+            title: 'A new version is ready', text: `${update.news ? `What's new: ${update.news}. ` : ''}Your best score and Critter Book are safe.`,
+            yes: 'Update now', no: 'Not now'
+        }, () => {
+            if (carryOn) newGame();                    // saved first, so the update opens on a fresh board
+            location.reload();
+        }, () => {
+            declined = update.build;
+            if (carryOn) carryOn();
+        });
+    }
+
+    function initUpdates() {
+        const seen = +store.get(KEYS.build) || 0;
+        if (seen < BUILD && (seen || best)) toast(`Updated! ${document.querySelector('meta[name="news"]').content}`, 4500);
+        store.set(KEYS.build, BUILD);
+        checkForUpdate();
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastCheck > 20000) checkForUpdate(); });
+        window.addEventListener('online', checkForUpdate);
+        setInterval(() => {
+            if (document.hidden) return;
+            if (Date.now() - lastCheck >= CHECK_MS) checkForUpdate();
+            // On an untouched board or during the demo there's nothing to interrupt
+            if (update && declined !== update.build && canOfferNow() && !document.querySelector('dialog[open]')) offerUpdate();
+        }, 1000);
+    }
+
     /* ---------- App install and offline play ---------- */
     function initApp() {
         if ('serviceWorker' in navigator && window.isSecureContext && /^https?:$/.test(location.protocol)) {
@@ -1673,6 +1737,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     initApp();
     bind();
     if (load()) renderAll(); else newGame();
+    initUpdates();
 })();
 </script>
 </body>
