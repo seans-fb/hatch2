@@ -88,7 +88,7 @@
     .widget {
         width: 100%;
         /* Shrinks on short screens so the board and buttons always fit */
-        max-width: clamp(270px, calc(100dvh - 230px), 420px);
+        max-width: clamp(250px, calc(100dvh - 288px), 420px);
         display: flex;
         flex-direction: column;
         gap: 14px;
@@ -132,6 +132,25 @@
         .btn:not(.soft):hover { filter: brightness(1.12); }
     }
 
+    .powers .btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 10px 2px; font-size: 0.8rem; background: var(--icon-btn-bg); color: var(--text-primary); }
+    .powers b { font-size: 1.05rem; }
+    .powers i { font-style: normal; font-size: 0.75rem; font-weight: 800; min-width: 20px; padding: 2px 5px; border-radius: 10px; background: var(--btn-bg); color: var(--btn-text); }
+    html.dark .powers i { background: #475569; }
+    .powers .empty { opacity: 0.55; }
+    .powers [aria-pressed="true"] { background: var(--accent); color: #fff; }
+    html.dark .powers [aria-pressed="true"] { color: #2a1204; }
+    .powers.nudge .btn:not(.empty) { animation: nudge 900ms ease-in-out infinite; }
+    @keyframes nudge { 50% { transform: translateY(-4px); } }
+    #book-btn { position: relative; }
+    #book-btn.new::after { content: ''; position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); }
+    #book-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
+    #book-grid button { background: var(--input-bg); border-radius: 10px; padding: 8px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 0.7rem; font-weight: 700; }
+    #book-grid button:disabled { opacity: 1; }
+    #book-grid b { font-size: 1.7rem; line-height: 1.2; }
+    #book-grid :disabled b { filter: brightness(0); opacity: 0.22; }
+    html.dark #book-grid :disabled b { filter: brightness(0) invert(1); }
+    #book-grid small { font-size: 0.68rem; font-weight: 600; color: var(--text-secondary); }
+
     .board {
         position: relative;
         background: var(--board-bg);
@@ -169,6 +188,13 @@
     .tile .face { font-size: 11.5cqw; }
     .tile .face + .num { font-size: 4cqw; margin-top: 1.2cqw; }
 
+    .gift { position: absolute; top: -5%; right: -5%; z-index: 3; display: flex; align-items: center; gap: 0.6cqw; padding: 0.8cqw 1.4cqw; border-radius: 5cqw; background: #7c2d92; color: #fff; font-size: 4.2cqw; font-weight: 800; line-height: 1; }
+    .gift.last { background: #c62828; }
+    .aiming .tile { opacity: 0.35; }
+    .aiming .tile.ok { opacity: 1; }
+    .aiming .tile.ok .tile-inner { outline: 3px solid var(--accent); outline-offset: 1px; animation: wiggle 420ms ease-in-out infinite; }
+    .aiming .tile.cursor .tile-inner { outline-width: 6px; }
+    @keyframes wiggle { 25% { transform: rotate(-2deg); } 75% { transform: rotate(2deg); } }
     .tile-new .tile-inner { animation: appear 180ms ease backwards; }
     .tile-merged .tile-inner { animation: pop 220ms ease; }
     @keyframes appear { from { opacity: 0; transform: scale(0.3); } }
@@ -266,6 +292,7 @@
     @media (max-width: 380px) { :root { --gap: 9px; } .score-box { min-width: 62px; padding: 7px 9px; } }
     @media (prefers-reduced-motion: reduce) {
         .tile-new .tile-inner, .tile-merged .tile-inner { animation: none; }
+        .aiming .tile.ok .tile-inner, .powers.nudge .btn:not(.empty) { animation: none; }
         .tile { transition-duration: 1ms; }
     }
 </style>
@@ -291,6 +318,9 @@
         <div class="group">
             <button id="install-btn" class="icon-btn" aria-label="Install app" title="Install app" hidden>
                 <svg viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1M8 12l4 4 4-4M12 16V4"/></svg>
+            </button>
+            <button id="book-btn" class="icon-btn" aria-label="Critter Book" title="Critter Book">
+                <svg viewBox="0 0 24 24"><path d="M12 6.500C10 5 7 4.500 3.500 4.800v13.400c3.500-.3 6.500.2 8.500 1.800 2-1.600 5-2.100 8.500-1.800V4.800C17 4.500 14 5 12 6.500zM12 6.500V20"/></svg>
             </button>
             <button id="music-btn" class="icon-btn" aria-label="Music" title="Music" aria-pressed="true">
                 <svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/><path id="music-off" d="M3 3l18 18"/></svg>
@@ -319,6 +349,12 @@
         </div>
     </div>
 
+    <div class="row powers">
+        <button id="power-smash" class="btn soft"><b aria-hidden="true">🔨</b>Smash<i></i></button>
+        <button id="power-snack" class="btn soft"><b aria-hidden="true">🍪</b>Snack<i></i></button>
+        <button id="power-shuffle" class="btn soft"><b aria-hidden="true">🌀</b>Shuffle<i></i></button>
+    </div>
+
     <div class="row actions">
         <button id="auto-btn" class="btn soft">Auto Play</button>
         <button id="undo-btn" class="btn soft">Undo</button>
@@ -345,6 +381,12 @@
     </div>
 </dialog>
 
+<dialog id="book-dialog" aria-labelledby="book-title">
+    <div class="row"><h3 id="book-title">Critter Book</h3><button data-close class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg></button></div>
+    <p id="book-count" class="para"></p>
+    <div id="book-grid"></div>
+</dialog>
+
 <dialog id="settings-dialog" aria-labelledby="settings-title">
     <div class="row"><h3 id="settings-title">Settings</h3><button data-close class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"/></svg></button></div>
     <div class="settings">
@@ -361,7 +403,7 @@
             </select>
         </label>
     </div>
-    <button id="reset-btn" class="btn danger-soft">Erase best score and game</button>
+    <button id="reset-btn" class="btn danger-soft">Erase all progress</button>
 </dialog>
 
 <dialog id="confirm-dialog" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
@@ -389,10 +431,19 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     const HISTORY_LIMIT = 10;
     const KEYS = {
         best: '2048_widget_best_score', theme: '2048_widget_theme',
-        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin', speed: '2048_widget_speed'
+        game: '2048_widget_game', sound: '2048_widget_sound', music: '2048_widget_music', skin: '2048_widget_skin', speed: '2048_widget_speed', book: '2048_widget_book'
     };
     const VECTORS = { up: [-1, 0], down: [1, 0], left: [0, -1], right: [0, 1] };
-    const CRITTERS = { 2: '🥚', 4: '🐣', 8: '🐥', 16: '🐸', 32: '🦊', 64: '🐼', 128: '🦁', 256: '🐘', 512: '🦖', 1024: '🦄', 2048: '🐉' };
+    const CRITTERS = { 2: '🥚', 4: '🐣', 8: '🐥', 16: '🐸', 32: '🦊', 64: '🐼', 128: '🦁', 256: '🐘', 512: '🦖', 1024: '🦄', 2048: '🐉', 4096: '🐳', 8192: '👽', 16384: '👑' };
+    const NAMES = { 2: 'Egg', 4: 'Hatchling', 8: 'Chick', 16: 'Frog', 32: 'Fox', 64: 'Panda', 128: 'Lion', 256: 'Elephant', 512: 'T. rex', 1024: 'Unicorn', 2048: 'Dragon', 4096: 'Whale', 8192: 'Alien', 16384: 'Royalty' };
+    const POWERS = {
+        smash: { icon: '🔨', name: 'Smash', hint: 'Tap a tile to smash it' },
+        snack: { icon: '🍪', name: 'Snack', hint: 'Tap a tile to double it' },
+        shuffle: { icon: '🌀', name: 'Shuffle' }
+    };
+    const POWER_LIMIT = 3;
+    const SNACK_MAX = 256;    // bigger critters are too full to snack
+    const GIFT_MOVES = 10;
     const COLORS = ['#f65e3b', '#edc22e', '#14b8a6', '#6366f1', '#e11d48', '#f59563'];
     const $ = id => document.getElementById(id);
 
@@ -418,13 +469,15 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     const freshGame = () => ({
         tiles: [], score: 0, won: false, keepPlaying: false, over: false,
-        undos: START_UNDOS, streak: 0, top: 64, history: [], auto: false, autoMoves: 0
+        undos: START_UNDOS, streak: 0, top: 64, history: [], auto: false, autoMoves: 0,
+        powers: { smash: 1, snack: 1, shuffle: 1 }, sinceGift: 0, giftHint: false
     });
-    const plainTiles = () => game.tiles.map(t => ({ r: t.r, c: t.c, value: t.value }));
+    const plainTiles = () => game.tiles.map(t => ({ r: t.r, c: t.c, value: t.value, gift: t.gift || 0 }));
     const snapshot = () => ({
-        tiles: plainTiles(), score: game.score, won: game.won, keepPlaying: game.keepPlaying, streak: game.streak
+        tiles: plainTiles(), score: game.score, won: game.won, keepPlaying: game.keepPlaying, streak: game.streak,
+        powers: Object.assign({}, game.powers), sinceGift: game.sinceGift
     });
-    const withIds = tiles => tiles.map(t => ({ r: t.r, c: t.c, value: t.value, id: nextId++ }));
+    const withIds = tiles => tiles.map(t => ({ r: t.r, c: t.c, value: t.value, gift: t.gift || 0, id: nextId++ }));
     const fmt = n => n.toLocaleString();
 
     function save() {
@@ -442,12 +495,32 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         });
     }
 
+    // Older saves have no power-ups yet, so they get the starting set
+    function cleanPowers(p) {
+        const out = {};
+        for (const k in POWERS) {
+            const n = p ? p[k] : 1;
+            out[k] = Number.isInteger(n) ? Math.min(POWER_LIMIT, Math.max(0, n)) : 1;
+        }
+        return out;
+    }
+
+    let book = {};            // how many of each critter you have hatched, across all games
+    try {
+        const b = JSON.parse(store.get(KEYS.book)) || {};
+        for (const v in NAMES) if (Number.isInteger(b[v]) && b[v] > 0) book[v] = b[v];
+    } catch (e) { /* start an empty book */ }
+
     function load() {
         try {
             const g = JSON.parse(store.get(KEYS.game));
             if (!g || g.auto || !validTiles(g.tiles) || !Number.isFinite(g.score)) return false;
             game = Object.assign(freshGame(), g, { tiles: withIds(g.tiles) });
             game.history = (Array.isArray(g.history) ? g.history : []).filter(h => h && validTiles(h.tiles));
+            game.powers = cleanPowers(g.powers);
+            game.over = !(game.won && !game.keepPlaying) && isOver();
+            const top = Math.max(...game.tiles.map(t => t.value));
+            for (let v = 2; v <= top; v *= 2) book[v] = book[v] || 1;
             return true;
         } catch (e) { return false; }
     }
@@ -457,6 +530,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         `translate(calc(${c * 100}% + ${c} * var(--gap)), calc(${r * 100}% + ${r} * var(--gap)))`;
 
     function renderTiles() {
+        $('board').classList.toggle('aiming', !!aim);
         $('tiles').replaceChildren(...game.tiles.map(t => {
             const el = document.createElement('div');
             el.dataset.id = t.id;
@@ -480,6 +554,17 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             num.textContent = t.value;
             inner.append(num);
             el.append(inner);
+            if (t.gift) {
+                const g = document.createElement('div');
+                g.className = 'gift' + (t.gift <= 3 ? ' last' : '');
+                g.textContent = `🎁${t.gift}`;
+                g.setAttribute('aria-label', `Gift, ${t.gift} moves left`);
+                el.append(g);
+            }
+            if (aim) {
+                el.classList.toggle('ok', canTarget(aim.kind, t));
+                el.classList.toggle('cursor', aim.cursor === t.id);
+            }
             return el;
         }));
     }
@@ -496,9 +581,21 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         $('auto-btn').hidden = !(game.auto || isFresh());
         $('auto-btn').textContent = game.auto ? 'Stop' : 'Auto Play';
         $('undo-btn').hidden = game.auto || isFresh();
-        const hot = game.streak >= 3;
+        const playing = !game.auto && !game.over && !(game.won && !game.keepPlaying);
+        const stuck = playing && !canMove();
+        for (const k in POWERS) {
+            const b = $('power-' + k), n = game.powers[k];
+            b.disabled = !playing;
+            b.classList.toggle('empty', !n);
+            b.querySelector('i').textContent = n;
+            b.setAttribute('aria-label', `${POWERS[k].name}, ${n} left`);
+            if (k !== 'shuffle') b.setAttribute('aria-pressed', !!aim && aim.kind === k);
+        }
+        document.querySelector('.powers').classList.toggle('nudge', stuck && !aim);
+        const hot = stuck || !!aim || game.streak >= 3;
         $('status').classList.toggle('hot', hot && !game.auto);
-        $('status').textContent = game.auto ? `Demo: ${fmt(game.autoMoves)} moves` : hot ? `🔥 ${game.streak} merges in a row`
+        $('status').textContent = game.auto ? `Demo: ${fmt(game.autoMoves)} moves` : aim ? POWERS[aim.kind].hint
+            : stuck ? 'Stuck! Pick a power' : hot ? `🔥 ${game.streak} in a row`
             : window.matchMedia('(pointer: coarse)').matches ? 'Swipe to move' : 'Arrow keys or drag';
         $('tagline').textContent = game.auto ? 'Tap the board to play' : !target ? (critters ? 'Hatch a dragon at 2048' : 'Join tiles to reach 2048')
             : targetBeaten ? `You beat ${fmt(target)}!` : `Challenge: beat ${fmt(target)}`;
@@ -548,6 +645,15 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             (r + 1 < SIZE && g[r + 1][c].value === t.value) || (c + 1 < SIZE && row[c + 1].value === t.value)));
     }
 
+    // A full board isn't the end while a power-up could still open it up
+    function isOver() {
+        if (canMove()) return false;
+        const values = game.tiles.map(t => t.value);
+        return !(game.powers.smash > 0 ||
+            (game.powers.snack > 0 && values.some(v => v <= SNACK_MAX)) ||
+            (game.powers.shuffle > 0 && new Set(values).size < values.length));
+    }
+
     /* Ask before anything that can't be taken back. Cancel is always the safe default. */
     function ask({ title, text, yes, no, danger }, onYes) {
         $('confirm-title').textContent = title;
@@ -583,20 +689,25 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     function askReset() {
         settle();
         ask({
-            title: 'Erase everything?', text: `Your best score of ${fmt(best)} and the current game will be gone for good.`,
+            title: 'Erase everything?', text: `Your best score of ${fmt(best)}, your Critter Book and the current game will be gone for good.`,
             yes: 'Erase', no: 'Cancel', danger: true
         }, () => {
             best = 0;
             store.remove(KEYS.best);
+            store.remove(KEYS.book);
+            book = {};
+            $('book-btn').classList.remove('new');
             $('settings-dialog').close();
             newGame();
-            toast('Best score and game erased');
+            toast('All progress erased');
         });
     }
 
     function newGame() {
         if (game && game.auto) endDemo();
         settle();
+        aim = null;
+        giftsCaught = 0;
         game = freshGame();
         targetBeaten = false;
         spawn(); spawn();
@@ -610,10 +721,12 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     function undo() {
         settle();
         if (!game.undos || !game.history.length) return;
+        aim = null;
         const h = game.history.pop();
         game.undos--;
         Object.assign(game, {
-            tiles: withIds(h.tiles), score: h.score, won: h.won, keepPlaying: h.keepPlaying, streak: h.streak || 0, over: false
+            tiles: withIds(h.tiles), score: h.score, won: h.won, keepPlaying: h.keepPlaying, streak: h.streak || 0, over: false,
+            powers: h.powers ? cleanPowers(h.powers) : game.powers, sinceGift: h.sinceGift || 0
         });
         beep(330, 0.09, 0, 'triangle');
         beep(247, 0.12, 0.07, 'triangle');
@@ -635,6 +748,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
         const [dr, dc] = VECTORS[dir];
         const before = snapshot();
+        aim = null;
         clearFlags();
         const grid = toGrid();
         const gone = new Set();
@@ -662,6 +776,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             moved = true;
             grid[r][c] = null;
             if (into) {
+                if (into.gift || tile.gift) giftsCaught++;
+                into.gift = 0;
                 into.value *= 2;
                 into.isMerged = true;
                 points += into.value;
@@ -677,6 +793,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         }
 
         if (!moved) {
+            if ($('board').classList.contains('aiming')) renderAll();
             effects.bump();
             animate($('board'), [{ transform: 'none' }, { transform: `translate(${dc * 5}px, ${dr * 5}px)` }, { transform: 'none' }], 130);
             return;
@@ -697,8 +814,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         clearTimeout(pending);
         pending = null;
         const merged = game.tiles.filter(t => t.isMerged);
-        spawn();
-        game.over = !(game.won && !game.keepPlaying) && !canMove();
+        if (game.auto) spawn(); else { openGifts(); game.tiles.forEach(t => { if (t.gift) t.gift--; }); spawnMaybeGift(); }
+        game.over = !(game.won && !game.keepPlaying) && isOver();
         celebrate(merged);
         renderAll();
         save();
@@ -715,6 +832,161 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         el.textContent = `+${points}`;
         $('score').parentElement.append(el);
         setTimeout(() => el.remove(), 700);
+    }
+
+    /* ---------- Gifts and power-ups ---------- */
+    let aim = null;           // the power-up waiting for a target: { kind, cursor }
+    let giftsCaught = 0;
+
+    function spawnMaybeGift() {
+        spawn();
+        game.sinceGift++;
+        if (game.sinceGift < 25 || game.tiles.some(t => t.gift) || Math.random() > 0.07) return;
+        game.sinceGift = 0;
+        game.tiles[game.tiles.length - 1].gift = GIFT_MOVES;
+        effects.gift();
+        if (!game.giftHint) toast('A gift! Merge that tile before its number runs out', 3600);
+        game.giftHint = true;
+    }
+
+    function openGifts() {
+        for (; giftsCaught > 0; giftsCaught--) {
+            const room = Object.keys(POWERS).filter(k => game.powers[k] < POWER_LIMIT);
+            if (room.length) {
+                const k = room[Math.floor(Math.random() * room.length)];
+                game.powers[k]++;
+                toast(`🎁 You got a ${POWERS[k].name}! ${POWERS[k].icon}`);
+            } else {
+                addScore(250);
+                toast('🎁 Your pockets are full, so have 250 points');
+            }
+            effects.prize();
+        }
+    }
+
+    const canTarget = (kind, t) => kind === 'smash' || t.value <= SNACK_MAX;
+
+    function pressPower(kind) {
+        settle();
+        if (game.auto || game.over || (game.won && !game.keepPlaying)) return;
+        if (aim && aim.kind === kind) return setAim(null);
+        if (!game.powers[kind]) {
+            setAim(null);
+            return toast('None left. Catch a 🎁 to earn more');
+        }
+        if (kind !== 'shuffle') {
+            if (!game.tiles.some(t => canTarget(kind, t))) return toast(`Snacks only work on tiles up to ${SNACK_MAX}`);
+            return setAim({ kind, cursor: null });
+        }
+        setAim(null);
+        ask({ title: 'Shuffle the board?', text: 'Every tile jumps to a new spot, including your biggest one.', yes: 'Shuffle', no: 'Cancel' }, shuffle);
+    }
+
+    function setAim(next) {
+        if (!aim && !next) return;
+        aim = next;
+        clearFlags();
+        renderTiles();
+        renderStats();
+    }
+
+    // Keyboard targeting: arrows step through the tiles that can be picked
+    function stepAim(by) {
+        const list = game.tiles.filter(t => canTarget(aim.kind, t)).sort((a, b) => a.r - b.r || a.c - b.c);
+        const at = list.findIndex(t => t.id === aim.cursor);
+        aim.cursor = list[at < 0 ? 0 : (at + by + list.length) % list.length].id;
+        renderTiles();
+    }
+
+    function usePower(tile) {
+        if (!tile) return;
+        const kind = aim.kind;
+        if (!canTarget(kind, tile)) return toast(`Too full! Snacks only work up to ${SNACK_MAX}`);
+        spend(kind);
+        if (kind === 'smash') {
+            game.tiles = game.tiles.filter(t => t !== tile);
+            if (!game.tiles.length) spawn();
+            effects.smash();
+            sparks(tile, 18);
+            buzz(35);
+        } else {
+            tile.value *= 2;
+            tile.isMerged = true;
+            effects.snack();
+            celebrate([tile]);
+        }
+        finishPower();
+    }
+
+    function shuffle() {
+        if (!game.powers.shuffle) return;
+        spend('shuffle');
+        const from = new Map(game.tiles.map(t => [t.id, place(t.r, t.c)]));
+        for (let tries = 0; tries < 300; tries++) {
+            const cells = Array.from({ length: SIZE * SIZE }, (_, i) => i);
+            game.tiles.forEach(t => {
+                const i = cells.splice(Math.floor(Math.random() * cells.length), 1)[0];
+                t.r = Math.floor(i / SIZE);
+                t.c = i % SIZE;
+            });
+            if (canMove()) break;
+        }
+        effects.shuffle();
+        finishPower();
+        $('tiles').querySelectorAll('.tile').forEach(el => {
+            animate(el, [{ transform: from.get(+el.dataset.id) }, { transform: el.style.transform }], 380, 'cubic-bezier(.2,.8,.2,1)');
+        });
+    }
+
+    function spend(kind) {
+        game.history.push(snapshot());        // so Undo can take it back and refund it
+        if (game.history.length > HISTORY_LIMIT) game.history.shift();
+        clearFlags();
+        game.powers[kind]--;
+        aim = null;
+    }
+
+    function finishPower() {
+        game.over = isOver();
+        renderAll();
+        save();
+    }
+
+    /* ---------- Critter Book ---------- */
+    function recordHatch(merged) {
+        let found = 0;
+        game.tiles.forEach(t => { if (t.value <= 4) book[t.value] = book[t.value] || 1; });
+        merged.forEach(t => {
+            if (!NAMES[t.value]) return;
+            if (!book[t.value]) found = Math.max(found, t.value);
+            book[t.value] = (book[t.value] || 0) + 1;
+        });
+        store.set(KEYS.book, JSON.stringify(book));
+        if (found <= 4) return 0;
+        $('book-btn').classList.add('new');
+        return found;
+    }
+
+    function openBook() {
+        settle();
+        if (!game.auto) recordHatch([]);
+        $('book-btn').classList.remove('new');
+        const all = Object.keys(NAMES).map(Number);
+        $('book-count').textContent = `${all.filter(v => book[v]).length} of ${all.length} found. Tap a critter to hear it.`;
+        $('book-grid').replaceChildren(...all.map(v => {
+            const b = document.createElement('button');
+            const add = (tag, text) => { const e = document.createElement(tag); e.textContent = text; b.append(e); };
+            add('b', CRITTERS[v]);
+            add('span', book[v] ? NAMES[v] : '???');
+            add('small', book[v] ? `${fmt(book[v])} hatched` : `Tile ${v}`);
+            b.disabled = !book[v];
+            b.addEventListener('click', () => {
+                effects.call(v);
+                animate(b.firstChild, [{ transform: 'none' }, { transform: 'scale(1.35) rotate(-8deg)' }, { transform: 'none' }], 320);
+            });
+            return b;
+        }));
+        $('book-dialog').showModal();
     }
 
     /* ---------- Autoplay brain: looks ahead over every tile that could appear ---------- */
@@ -828,6 +1100,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     function startDemo() {
         settle();
+        aim = null;
         solver = solver || makeSolver();
         Object.assign(game, { auto: true, keepPlaying: true });   // play straight past 2048
         let lastMove = 0, drawn = 0, restartAt = 0;
@@ -1000,6 +1273,10 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     /* ---------- Sound bites: every critter has its own call ---------- */
     const CALLS = {
+        2: () => [0, 0.09].forEach(at => hiss({ freq: 2400, len: 0.03, at, vol: 0.2, q: 3 })),
+        4096: () => { tone({ f: [180, 420, 260], len: 1.2, vol: 0.2, attack: 0.15 }); tone({ f: [360, 700, 300], len: 1, at: 0.25, vol: 0.06, attack: 0.15 }); },
+        8192: () => tone({ f: [500, 1100, 450, 1200, 600], len: 0.8, vol: 0.12, growl: 15 }),
+        16384: () => [0, 2, 4, 5, 7].forEach((n, i) => tone({ f: note(n + 5), len: 0.4, at: i * 0.1, type: 'triangle', vol: 0.12 })),
         4: () => { [0, 0.05, 0.08].forEach(at => hiss({ freq: 3200, len: 0.035, at, vol: 0.25, q: 2 })); tone({ f: [2100, 2900], len: 0.08, at: 0.13, vol: 0.05 }); },
         8: () => [0, 0.11].forEach(at => tone({ f: [2300, 3300, 2500], len: 0.09, at, vol: 0.06 })),
         16: () => [0, 0.17].forEach((at, i) => tone({ f: i ? [190, 290] : [150, 200], len: 0.15, at, type: 'sawtooth', vol: 0.16, growl: 48, cut: 1100 })),
@@ -1017,6 +1294,11 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         bump: play(() => tone({ f: [110, 70], len: 0.09, vol: 0.2 })),
         tap: play(() => tone({ f: 880, len: 0.05, type: 'triangle', vol: 0.06 })),
         start: play(() => [0, 2, 4].forEach((s, i) => tone({ f: note(s), len: 0.16, at: i * 0.07, type: 'triangle', vol: 0.1 }))),
+        smash: play(() => { hiss({ freq: [2600, 300], len: 0.28, vol: 0.4, q: 0.6 }); tone({ f: [170, 45], len: 0.25, vol: 0.4 }); }),
+        snack: play(() => { [0, 0.09, 0.18].forEach(at => hiss({ freq: 1500, len: 0.05, at, vol: 0.28, q: 1.5 })); tone({ f: [350, 800], len: 0.22, at: 0.24, type: 'triangle', vol: 0.12 }); }),
+        shuffle: play(() => { hiss({ freq: [500, 2800], len: 0.35, vol: 0.16, attack: 0.1 }); [0, 3, 1, 4, 2].forEach((n, i) => tone({ f: note(n + 5), len: 0.1, at: i * 0.06, type: 'triangle', vol: 0.09 })); }),
+        gift: play(() => [7, 9].forEach((n, i) => tone({ f: note(n + 2), len: 0.2, at: i * 0.1, vol: 0.07 }))),
+        prize: play(() => [5, 7, 9, 10].forEach((n, i) => tone({ f: note(n), len: 0.22, at: i * 0.07, type: 'triangle', vol: 0.11 }))),
         call: play(value => (CALLS[value] || CALLS[2048])())
     };
 
@@ -1130,13 +1412,15 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         if (merged.length && !game.auto) buzz(merged.length > 1 ? 25 : 12);
 
         const top = Math.max(0, ...merged.map(t => t.value));
+        const found = game.auto ? 0 : recordHatch(merged);
+        if (found) toast(`New in your Critter Book: ${NAMES[found]} ${CRITTERS[found]}`);
         if (top > game.top) {                     // first tile of this size this game
             game.top = top;
             if (game.auto) return cheerDemo(top);
             const bonus = top >= 512;
             if (bonus) game.undos++;
             [0, 2, 4, 5].forEach((s, i) => beep(note(s + 5), 0.25, 0.1 + i * 0.09, 'triangle'));
-            if (top !== 2048) toast(`First ${top}!${critters ? ' ' + (CRITTERS[top] || '👑') : ''}${bonus ? ' Bonus undo earned' : ''}`);
+            if (top !== 2048) toast(`First ${found ? NAMES[found] + ' ever' : top}!${critters ? ' ' + (CRITTERS[top] || '👑') : ''}${bonus ? ' Bonus undo earned' : ''}`);
             if (top >= 2048) confetti();
         }
         if (target && !targetBeaten && !game.auto && game.score > target) {
@@ -1256,6 +1540,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         const on = (id, fn) => $(id).addEventListener('click', fn);
         on('new-btn', askNewGame);
         on('retry-btn', askNewGame);
+        for (const k in POWERS) on('power-' + k, () => pressPower(k));
+        on('book-btn', openBook);
         on('undo-btn', askUndo);
         on('auto-btn', () => { if (game.auto) newGame(); else startDemo(); });
         $('speed').value = speed;
@@ -1263,7 +1549,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         on('rescue-btn', askUndo);
         on('keep-btn', () => {
             game.keepPlaying = true;
-            game.over = !canMove();     // the winning move may also have filled the board
+            game.over = isOver();     // the winning move may also have filled the board
             renderOverlay();
             save();
         });
@@ -1318,6 +1604,15 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             const key = e.key.toLowerCase();
             if ((e.ctrlKey || e.metaKey) && !e.shiftKey && key === 'z') { e.preventDefault(); askUndo(); return; }
             if (e.ctrlKey || e.metaKey || e.altKey) return;    // leave browser shortcuts alone
+            if (aim) {
+                const step = { up: -1, left: -1, down: 1, right: 1 }[keys[key]];
+                if (step) { e.preventDefault(); return stepAim(step); }
+                if (key === 'escape') return setAim(null);
+                if ((key === 'enter' || key === ' ') && aim.cursor) {
+                    e.preventDefault();
+                    return usePower(game.tiles.find(t => t.id === aim.cursor));
+                }
+            }
             if (!keys[key]) return;
             e.preventDefault();
             if (e.repeat && pending) return;
@@ -1339,7 +1634,14 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             playerMove(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
         });
         const cancel = () => { start = null; };
-        window.addEventListener('pointerup', cancel);
+        window.addEventListener('pointerup', e => {
+            if (aim && start && e.pointerId === start.id) {        // a tap, not a swipe
+                const b = $('tiles').getBoundingClientRect();
+                const c = Math.floor((e.clientX - b.left) / b.width * SIZE), r = Math.floor((e.clientY - b.top) / b.height * SIZE);
+                usePower(game.tiles.find(t => t.r === r && t.c === c));
+            }
+            cancel();
+        });
         window.addEventListener('pointercancel', cancel);
 
         if (systemDark.addEventListener) systemDark.addEventListener('change', applyTheme);

@@ -8,6 +8,14 @@ Swipe, drag, or use the arrow keys or WASD. Ctrl+Z (Cmd+Z on a Mac) undoes a mov
 
 **Auto Play** is a demo that plays by itself. It starts from its button, or after 15 idle seconds on a new board. Touch the board to end it and get a fresh game. Its speed is in Settings, and it never changes your best score or saved game.
 
+## Power-ups and gifts
+
+- 🔨 **Smash** removes a tile, 🍪 **Snack** doubles a tile up to 256, and 🌀 **Shuffle** moves everything.
+- You start each game with one of each and can hold three.
+- Now and then a tile arrives with a 🎁. Merge it within 10 moves to win a power-up.
+- A full board only ends the game when no power-up can help.
+- The Critter Book records every critter you have hatched.
+
 ## Host it
 
 There is no build step. Serve these files from any HTTPS host, such as GitHub Pages.
