@@ -125,7 +125,7 @@
 
     .icon-btn { background: var(--icon-btn-bg); padding: 10px; border-radius: 8px; }
     .btn { background: var(--btn-bg); color: var(--btn-text); font-weight: 700; font-size: 0.9rem; padding: 12px 16px; border-radius: 8px; }
-    .actions .btn { flex: 1; }
+    .actions .btn { flex: 1; padding-inline: 8px; }
     .actions .btn.soft { background: var(--icon-btn-bg); color: var(--text-primary); }
     @media (hover: hover) {
         .icon-btn:hover, .actions .btn.soft:not(:disabled):hover { background: var(--icon-btn-hover); }
@@ -318,6 +318,7 @@
     </div>
 
     <div class="row actions">
+        <button id="auto-btn" class="btn soft">Auto Play</button>
         <button id="undo-btn" class="btn soft">Undo</button>
         <button id="new-btn" class="btn">New Game</button>
     </div>
@@ -407,7 +408,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     const freshGame = () => ({
         tiles: [], score: 0, won: false, keepPlaying: false, over: false,
-        undos: START_UNDOS, streak: 0, top: 64, history: []
+        undos: START_UNDOS, streak: 0, top: 64, history: [], auto: false, autoMoves: 0, autoMs: 0, tries: 1
     });
     const plainTiles = () => game.tiles.map(t => ({ r: t.r, c: t.c, value: t.value }));
     const snapshot = () => ({
@@ -478,9 +479,15 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         const canUndo = game.undos > 0 && game.history.length > 0;
         $('undo-btn').disabled = !canUndo;
         $('undo-btn').textContent = `Undo (${game.undos} left)`;
+        // Autoplay is offered on an untouched board, and stays available in games it has played
+        const fresh = game.score === 0 && !game.history.length && !game.auto;
+        $('auto-btn').hidden = !(fresh || game.auto);
+        $('auto-btn').disabled = game.over;
+        $('auto-btn').textContent = autoFrame ? 'Stop' : fresh ? 'Auto Play' : 'Resume Auto';
+        $('undo-btn').hidden = fresh || !!autoFrame;
         const hot = game.streak >= 3;
         $('status').classList.toggle('hot', hot);
-        $('status').textContent = hot ? `🔥 ${game.streak} merges in a row`
+        $('status').textContent = autoFrame ? `Auto: ${fmt(game.autoMoves)} moves` : hot ? `🔥 ${game.streak} merges in a row`
             : window.matchMedia('(pointer: coarse)').matches ? 'Swipe to move' : 'Arrow keys or drag';
         $('tagline').textContent = !target ? (critters ? 'Hatch a dragon at 2048' : 'Join tiles to reach 2048')
             : targetBeaten ? `You beat ${fmt(target)}!` : `Challenge: beat ${fmt(target)}`;
@@ -495,7 +502,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         $('overlay').classList.toggle('win', win);
         $('overlay-title').textContent = win ? 'You Win!' : 'Game Over!';
         const top = Math.max(...game.tiles.map(t => t.value));
-        $('overlay-text').textContent = win ? 'How far past 2048 can you go?'
+        const secs = Math.max(0.1, game.autoMs / 1000).toFixed(1);
+        $('overlay-text').textContent = win && game.auto ? `Autoplay: ${fmt(game.autoMoves)} moves in ${secs} seconds${game.tries > 1 ? `, on try ${game.tries}` : ''}`
+            : win ? 'How far past 2048 can you go?'
             : `${fmt(game.score)} points, top tile ${top}${critters ? ' ' + (CRITTERS[top] || '👑') : ''}`;
         $('keep-btn').hidden = !win;
         $('rescue-btn').hidden = win || !(game.undos > 0 && game.history.length);
@@ -542,8 +551,9 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     function askNewGame() {
+        stopAuto();
         settle();
-        if (game.over || game.score === 0) return newGame();
+        if (game.over || game.score === 0 || game.auto) return newGame();
         ask({
             title: 'Start a new game?', text: `You'll lose this board and its ${fmt(game.score)} points.`,
             yes: 'New game', no: 'Keep playing', danger: true
@@ -551,6 +561,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     function askUndo() {
+        stopAuto();
         settle();
         if (!game.undos || !game.history.length) return;
         if (game.undos > 1) return undo();
@@ -575,6 +586,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     function newGame() {
+        stopAuto();
         settle();
         game = freshGame();
         targetBeaten = false;
@@ -601,6 +613,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
     }
 
     function move(dir) {
+        if (autoFrame) return;
         // A quick second swipe finishes the current slide instead of being ignored
         if (pending) {
             settle();
@@ -681,7 +694,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     function addScore(points) {
         game.score += points;
-        if (game.score > best) {
+        if (game.score > best && !game.auto) {          // autoplay never sets your best
             best = game.score;
             store.set(KEYS.best, best);
         }
@@ -690,6 +703,195 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         el.textContent = `+${points}`;
         $('score').parentElement.append(el);
         setTimeout(() => el.remove(), 700);
+    }
+
+    /* ---------- Autoplay brain: looks ahead over every tile that could appear ---------- */
+    // A board is four 16-bit rows, four bits per cell holding log2 of the tile (0 = empty)
+    function makeSolver() {
+        const LEFT = new Uint16Array(65536), RIGHT = new Uint16Array(65536);
+        const POINTS = new Int32Array(65536), WORTH = new Float64Array(65536);
+        const flip = r => ((r & 15) << 12) | ((r & 240) << 4) | ((r >> 4) & 240) | (r >> 12);
+        const P35 = [], P4 = [];
+        for (let i = 0; i < 16; i++) { P35[i] = Math.pow(i, 3.5); P4[i] = Math.pow(i, 4); }
+
+        for (let row = 0; row < 65536; row++) {
+            const l = [row >> 12, (row >> 8) & 15, (row >> 4) & 15, row & 15];
+            // Reward empty cells, neighbours that can merge, and rows that run in order
+            let empty = 0, merges = 0, run = 0, prev = 0, sum = 0, down = 0, up = 0;
+            for (const x of l) {
+                sum += P35[x];
+                if (!x) { empty++; continue; }
+                if (x === prev) run++;
+                else if (run) { merges += 1 + run; run = 0; }
+                prev = x;
+            }
+            if (run) merges += 1 + run;
+            for (let i = 1; i < 4; i++) {
+                if (l[i - 1] > l[i]) down += P4[l[i - 1]] - P4[l[i]];
+                else up += P4[l[i]] - P4[l[i - 1]];
+            }
+            WORTH[row] = 200000 + 270 * empty + 700 * merges - 47 * Math.min(down, up) - 11 * sum;
+
+            const tiles = l.filter(Boolean), out = [];
+            for (let i = 0; i < tiles.length; i++) {
+                if (tiles[i] === tiles[i + 1] && tiles[i] < 15) {
+                    out.push(tiles[i] + 1);
+                    POINTS[row] += 2 << tiles[i];
+                    i++;
+                } else out.push(tiles[i]);
+            }
+            LEFT[row] = (out[0] << 12) | (out[1] << 8) | (out[2] << 4) | out[3];
+        }
+        for (let row = 0; row < 65536; row++) RIGHT[row] = flip(LEFT[flip(row)]);
+
+        const col = (a, b, c, d, s) => (((a >> s) & 15) << 12) | (((b >> s) & 15) << 8) | (((c >> s) & 15) << 4) | ((d >> s) & 15);
+        const worth = (a, b, c, d) => WORTH[a] + WORTH[b] + WORTH[c] + WORTH[d] +
+            WORTH[col(a, b, c, d, 12)] + WORTH[col(a, b, c, d, 8)] + WORTH[col(a, b, c, d, 4)] + WORTH[col(a, b, c, d, 0)];
+        const holes = r => (r & 15 ? 0 : 1) + (r & 240 ? 0 : 1) + (r & 3840 ? 0 : 1) + (r & 61440 ? 0 : 1);
+
+        // Average result over the tiles that might appear next
+        function chance(a, b, c, d, depth, p) {
+            if (depth === 0 || p < 0.004) return worth(a, b, c, d);
+            const n = holes(a) + holes(b) + holes(c) + holes(d);
+            const p2 = p * 0.9 / n, p4 = p * 0.1 / n;
+            let total = 0;
+            for (let s = 0; s < 16; s += 4) {
+                if (!((a >> s) & 15)) total += 0.9 * bestOf(a | 1 << s, b, c, d, depth, p2) + 0.1 * bestOf(a | 2 << s, b, c, d, depth, p4);
+                if (!((b >> s) & 15)) total += 0.9 * bestOf(a, b | 1 << s, c, d, depth, p2) + 0.1 * bestOf(a, b | 2 << s, c, d, depth, p4);
+                if (!((c >> s) & 15)) total += 0.9 * bestOf(a, b, c | 1 << s, d, depth, p2) + 0.1 * bestOf(a, b, c | 2 << s, d, depth, p4);
+                if (!((d >> s) & 15)) total += 0.9 * bestOf(a, b, c, d | 1 << s, depth, p2) + 0.1 * bestOf(a, b, c, d | 2 << s, depth, p4);
+            }
+            return total / n;
+        }
+        // Best result over the four moves. The board turned on its side scores the same, so vertical moves stay sideways.
+        function bestOf(a, b, c, d, depth, p) {
+            let m = 0, i = LEFT[a], j = LEFT[b], k = LEFT[c], l = LEFT[d];
+            if (i !== a || j !== b || k !== c || l !== d) m = chance(i, j, k, l, depth - 1, p);
+            i = RIGHT[a]; j = RIGHT[b]; k = RIGHT[c]; l = RIGHT[d];
+            if (i !== a || j !== b || k !== c || l !== d) m = Math.max(m, chance(i, j, k, l, depth - 1, p));
+            const w = col(a, b, c, d, 12), x = col(a, b, c, d, 8), y = col(a, b, c, d, 4), z = col(a, b, c, d, 0);
+            i = LEFT[w]; j = LEFT[x]; k = LEFT[y]; l = LEFT[z];
+            if (i !== w || j !== x || k !== y || l !== z) m = Math.max(m, chance(i, j, k, l, depth - 1, p));
+            i = RIGHT[w]; j = RIGHT[x]; k = RIGHT[y]; l = RIGHT[z];
+            if (i !== w || j !== x || k !== y || l !== z) m = Math.max(m, chance(i, j, k, l, depth - 1, p));
+            return m;
+        }
+
+        const turn = b => [12, 8, 4, 0].map(s => col(b[0], b[1], b[2], b[3], s));
+
+        // Plays one move on the board. Returns the new board and points, or null if nothing can move.
+        return function play(board) {
+            const free = board.reduce((n, r) => n + holes(r), 0);
+            const depth = free > 5 ? 1 : free > 2 ? 2 : 3;           // think harder when it gets crowded
+            const side = turn(board);
+            let top = -1, pick = null;
+            for (let k = 0; k < 4; k++) {
+                const from = k < 2 ? board : side, table = k % 2 ? RIGHT : LEFT;
+                const to = from.map(r => table[r]);
+                if (to.every((r, i) => r === from[i])) continue;
+                const v = chance(to[0], to[1], to[2], to[3], depth, 1);
+                if (v > top) { top = v; pick = { from, to, sideways: k >= 2 }; }
+            }
+            if (!pick) return null;
+            return {
+                board: pick.sideways ? turn(pick.to) : pick.to,
+                points: pick.from.reduce((n, r) => n + POINTS[r], 0)
+            };
+        };
+    }
+
+    let solver = null, autoFrame = 0, autoBoard = null;
+
+    function startAuto() {
+        settle();
+        if (autoFrame || game.over || game.tiles.some(t => t.value >= 32768)) return;
+        solver = solver || makeSolver();
+        if (game.won) game.keepPlaying = true;
+        Object.assign(game, { auto: true, history: [], streak: 0 });
+        autoBoard = [0, 0, 0, 0];
+        game.tiles.forEach(t => { autoBoard[t.r] |= Math.log2(t.value) << (12 - 4 * t.c); });
+        let last = performance.now(), drawn = 0;
+        const drawEvery = reduceMotion.matches ? 300 : 50;       // the brain runs much faster than it draws
+
+        const frame = now => {
+            const started = performance.now();
+            game.autoMs += Math.min(started - last, 100);        // don't count time in the background
+            last = started;
+            let done = false;
+            while (!done && performance.now() - started < 12) done = autoMove();
+            if (!done) {
+                autoFrame = requestAnimationFrame(frame);
+                if (now - drawn < drawEvery) return;
+                drawn = now;
+            } else if (game.over && !game.won) {
+                // The odd game goes wrong, so deal a new board and go again
+                game = Object.assign(freshGame(), { auto: true, autoMoves: game.autoMoves, autoMs: game.autoMs, tries: game.tries + 1 });
+                spawn(); spawn();
+                autoFrame = 0;
+                toast('Out of moves. Trying again');
+                startAuto();
+                renderAll();
+                return;
+            } else autoFrame = 0;
+            syncAuto();
+            if (done) finishAuto();
+        };
+        autoFrame = requestAnimationFrame(frame);
+        renderStats();
+    }
+
+    // One move plus the new tile. Returns true when the run should stop.
+    function autoMove() {
+        const next = solver(autoBoard);
+        if (!next) { game.over = true; return true; }
+        const b = autoBoard = next.board;
+        game.score += next.points;
+        game.autoMoves++;
+        const empty = [];
+        let top = 0;
+        for (let i = 0; i < 16; i++) {
+            const v = (b[i >> 2] >> (12 - 4 * (i & 3))) & 15;
+            if (!v) empty.push(i); else if (v > top) top = v;
+        }
+        const i = empty[Math.floor(Math.random() * empty.length)];
+        b[i >> 2] |= (Math.random() < 0.9 ? 1 : 2) << (12 - 4 * (i & 3));
+        if (top >= 11 && !game.won) { game.won = true; return true; }
+        return top >= 15;
+    }
+
+    // Copy the brain's board back into the real game and draw it
+    function syncAuto() {
+        game.tiles = [];
+        autoBoard.forEach((row, r) => {
+            for (let c = 0; c < SIZE; c++) {
+                const v = (row >> (12 - 4 * c)) & 15;
+                if (v) game.tiles.push({ id: nextId++, r, c, value: 1 << v });
+            }
+        });
+        const big = game.tiles.reduce((a, t) => (t.value > a.value ? t : a));
+        if (big.value > game.top) {
+            game.top = big.value;
+            beep(note(Math.log2(big.value) - 2), 0.2, 0, 'triangle');
+            if (big.value < 2048 || !game.won) sparks(big, 14);
+        }
+        renderAll();
+    }
+
+    function finishAuto() {
+        if (game.won && !game.keepPlaying) {
+            confetti();
+            if (critters) effects.call(2048);
+            buzz(25);
+        }
+        save();
+    }
+
+    function stopAuto() {
+        if (!autoFrame) return;
+        cancelAnimationFrame(autoFrame);
+        autoFrame = 0;
+        syncAuto();
+        save();
     }
 
     /* ---------- Juice: sound, sparks, toasts ---------- */
@@ -920,7 +1122,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
             if (top !== 2048) toast(`First ${top}!${critters ? ' ' + (CRITTERS[top] || '👑') : ''}${bonus ? ' Bonus undo earned' : ''}`);
             if (top >= 2048) confetti();
         }
-        if (target && !targetBeaten && game.score > target) {
+        if (target && !targetBeaten && !game.auto && game.score > target) {
             targetBeaten = true;
             toast(`Challenge beaten! You passed ${fmt(target)}`);
             confetti();
@@ -962,7 +1164,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
 
     function renderShare() {
         const challenge = shareMode === 'score';
-        const points = game.score || best;
+        const points = game.auto ? best : game.score || best;
         $('tab-link').setAttribute('aria-pressed', !challenge);
         $('tab-score').setAttribute('aria-pressed', challenge);
         $('qr').replaceChildren();
@@ -1038,6 +1240,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         on('new-btn', askNewGame);
         on('retry-btn', askNewGame);
         on('undo-btn', askUndo);
+        on('auto-btn', () => { if (autoFrame) stopAuto(); else startAuto(); });
         on('rescue-btn', askUndo);
         on('keep-btn', () => {
             game.keepPlaying = true;
@@ -1069,8 +1272,8 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         on('music-btn', () => setMusic(!musicOn));
         on('music-switch', () => setMusic(!musicOn));
         on('reset-btn', askReset);
-        on('settings-btn', () => { settle(); $('settings-dialog').showModal(); });
-        on('share-btn', () => { settle(); renderShare(); $('share-dialog').showModal(); });
+        on('settings-btn', () => { stopAuto(); settle(); $('settings-dialog').showModal(); });
+        on('share-btn', () => { stopAuto(); settle(); renderShare(); $('share-dialog').showModal(); });
         document.querySelectorAll('dialog').forEach(d => d.addEventListener('click', e => {
             if (e.target.closest('[data-close]')) return d.close();
             if (e.target !== d || !e.detail) return;             // detail is 0 for keyboard clicks
@@ -1119,7 +1322,7 @@ var QRCode;!function(){function a(a){this.mode=c.MODE_8BIT_BYTE,this.data=a,this
         window.addEventListener('pointercancel', cancel);
 
         if (systemDark.addEventListener) systemDark.addEventListener('change', applyTheme);
-        window.addEventListener('pagehide', settle);            // don't lose a half-finished move
+        window.addEventListener('pagehide', () => { stopAuto(); settle(); });            // don't lose a half-finished move
     }
 
     applyTheme();
